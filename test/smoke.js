@@ -52,5 +52,17 @@ function jpegWithExif(base,stamp){
   p=await mk(mock,{n:0,reply:{},edit:false});await p.waitForSelector('text=編輯者');await p.waitForTimeout(100);assert(await p.isVisible('#warn'));
   p=await mk(null,null,{colorScheme:'dark'});await p.click('#manual');await p.fill('#sys','118');await p.fill('#dia','72');await p.click('#save');await p.waitForSelector('.row');await p.reload();await p.waitForSelector('.row');assert.match(await p.textContent('.row'),/118\/72/);
   if(out)await p.screenshot({path:out+'/dark.png'});
+  // 一般網站模式：手機本機辨識（不需要帳號）
+  if(process.env.PHOTO){await p.setInputFiles('#photo',{name:'p.jpg',mimeType:'image/jpeg',buffer:raw});await p.waitForFunction(()=>document.getElementById('sys').value==='143',null,{timeout:15000});
+    assert.equal(await p.inputValue('#dia'),'73');assert.equal(await p.inputValue('#pulse'),'76');await p.click('#save');await p.waitForSelector('#dlg',{state:'hidden'})}
+  await p.setInputFiles('#photo',f('blank').buffer.length?{name:'x.jpg',mimeType:'image/jpeg',buffer:Buffer.from(await p.evaluate(()=>{const c=document.createElement('canvas');c.width=300;c.height=400;return c.toDataURL('image/jpeg').split(',')[1]}),'base64')}:[]);
+  await p.waitForSelector('text=讀不到數字');assert.equal(await p.inputValue('#sys'),'');await p.click('#cancel');
+  // 備份還原：同一份匯入兩次不會重複
+  const csv={name:'b.csv',mimeType:'text/csv',buffer:Buffer.from('\ufeff日期時間,收縮壓,舒張壓,脈搏,備註\r\n2026-01-02 07:30,131,79,70,"頭,暈"\r\n2026-01-02 20:30,128,75,,""\r\n壞掉')};
+  await p.setInputFiles('#imp',csv);await p.waitForSelector('text=還原 2 筆');await p.setInputFiles('#imp',csv);await p.waitForSelector('text=還原 0 筆，2 筆原本就有');
+  assert(await p.isVisible('text=頭,暈'));assert(await p.isVisible('#setup'));
+  if(out){await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:out+'/local.png'})}
+  p=await mk(null,null,{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari Line/14.0.0'});
+  assert.match(await p.getAttribute('#setup a','href'),/openExternalBrowser=1/);
   assert.deepEqual(errs,[]);await b.close();console.log('OK');
 })().catch(e=>{console.error(e);process.exit(1)});

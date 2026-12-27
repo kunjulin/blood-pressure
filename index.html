@@ -6,7 +6,14 @@
 <meta name="claude:search" content="A phone-first blood pressure diary in Traditional Chinese. Take or choose a photo of a home monitor and the page reads systolic, diastolic and pulse for you to confirm, then saves them. Shows the latest reading on an LCD-style panel, trend charts with target bands, averages, an editable log and a summary to copy for a doctor. Also known as 血壓紀錄, BP tracker, blood pressure log.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-title" content="血壓日記">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#12162b" media="(prefers-color-scheme:dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#f6f3ec,#12162b);--card:light-dark(#fff,#1b2040);--ink:light-dark(#1b1c2b,#f1f0ea);--soft:light-dark(#55566a,#b9bbd0);
@@ -49,6 +56,7 @@ button,label.btn{min-height:48px;border-radius:12px;border:2px solid var(--line)
 .row{display:grid;grid-template-columns:64px 1fr auto;gap:4px 10px;align-items:center;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;padding:10px 2px;font-weight:400;min-height:60px}
 .row b{font-size:23px;line-height:1.2}.row em{font-style:normal;font-weight:700;font-size:16px}.row .n{grid-column:2/4}
 .tools{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+#setup{border:2px solid var(--btn)}#setup b{font-size:20px}#setup ol{margin:6px 0 10px;padding-left:26px}#setup a.btn{display:flex;min-height:56px;align-items:center;justify-content:center;border-radius:12px;font-weight:700;text-decoration:none}
 .note{background:var(--card);border-left:0;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:17px}
 table{border-collapse:collapse;width:100%;font-size:17px}td,th{padding:9px 6px 9px 0;border-top:1px solid var(--line);text-align:left;vertical-align:top}
 dialog{width:min(560px,100%);max-width:100%;max-height:100%;border:0;border-radius:20px;background:var(--bg);color:var(--ink);padding:18px 16px 24px;margin:auto}
@@ -70,6 +78,7 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 <main>
 <h1>血壓日記</h1>
 <p class="note" id="warn" role="status" hidden></p>
+<section class="note" id="setup" hidden></section>
 <div class="top">
   <section class="lcd" id="lcd" aria-label="最近一次紀錄"></section>
   <div class="state" id="state"></div>
@@ -95,8 +104,9 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 <div id="log"></div>
 <button id="more" hidden>看更早的紀錄</button>
 
-<h2>回診時給醫師看</h2>
-<div class="tools"><button id="copy">複製摘要</button><button id="csv" hidden>下載表格（CSV）</button></div>
+<h2>傳給家人或醫師</h2>
+<div class="tools"><button id="share" class="main" hidden>傳給家人（LINE 等）</button><button id="copy">複製摘要</button><button id="csv" hidden>匯出備份（CSV）</button><label class="btn" id="impL" hidden>從備份還原<input class="vh" id="imp" type="file" accept=".csv,text/csv,text/plain"></label></div>
+<p class="soft" id="where" style="margin-top:10px" hidden>照片只在這支手機上辨識，不會上傳。紀錄也只存在這支手機裡，換手機或刪除 APP 前，請先匯出備份。</p>
 
 <h2>目標範圍</h2>
 <table><tbody id="ref"></tbody></table>
@@ -119,6 +129,7 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
   <div class="two"><button class="main" type="submit">儲存</button><button type="button" id="setReset">恢復預設</button><button type="button" id="setCancel">取消</button></div></form></dialog>
 <div id="toast" role="status" hidden><span></span><button></button></div>
 
+<script src="ocr.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -258,6 +269,7 @@ async function shotTime(f){try{
       const t=+new Date(+g[1],g[2]-1,+g[3],+g[4],+g[5]);return t>9e11&&t<Date.now()+864e5?t:null}
     if((m&0xFF00)!==0xFF00||m===0xFFDA)return null;p+=2+n}
 }catch{}return null}
+async function pixels(url){const im=new Image();im.src=url;await im.decode();const k=Math.min(1,900/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);return x.getImageData(0,0,c.width,c.height)}
 async function shrink(url){const im=new Image();im.src=url;await im.decode();const k=Math.min(1,1400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=im.naturalWidth*k;c.height=im.naturalHeight*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);return new Promise((y,n)=>c.toBlob(b=>b?y(b):n(),'image/jpeg',.88))}
 const ASK=`The image should show a home blood pressure monitor's LCD (seven-segment digits). Read three numbers:
 sys = systolic (最高血壓/收縮壓/SYS), dia = diastolic (最低血壓/舒張壓/DIA), pulse = heart rate (脈拍/脈搏/PULSE).
@@ -270,13 +282,16 @@ async function readPhoto(file,me){
   if(t&&!me.timeTouched){$('when').value=local(t);me.timeTouched=true}
   const tip=t?'':' 照片沒有拍攝時間，先填現在的時間，不對請修改。';
   const lim=sample&&await sample.limits().catch(()=>null);if(cur!==me)return;
-  if(!lim?.images){say('這裡無法自動辨識，請看著照片輸入三個數字。'+tip);return}
-  say('正在看照片上的數字…（第一次使用請按「允許」）');
+  const own=!lim?.images;
+  if(own&&typeof readBP==='undefined'){say('這裡無法自動辨識，請看著照片輸入三個數字。'+tip);return}
+  say('正在看照片上的數字…'+(own?'':'（第一次使用請按「允許」）'));
   try{
-    const img=await shrink(me.url);if(cur!==me)return;me.ctl=new AbortController();
-    const r=await sample.json(ASK,{images:[img],signal:me.ctl.signal});if(cur!==me)return;
+    let r;
+    if(own){const px=await pixels(me.url);await new Promise(y=>setTimeout(y,60));if(cur!==me)return;r=readBP(px)}
+    else{const img=await shrink(me.url);if(cur!==me)return;me.ctl=new AbortController();r=await sample.json(ASK,{images:[img],signal:me.ctl.signal})}
+    if(cur!==me)return;
     let got=0;for(const [k,,a,b] of F){const v=r&&r[k]!=null?Math.round(+r[k]):NaN;if(v>=a&&v<=b){got++;if(!me.touched[k])$(k).value=v}}
-    if(!got)say('照片上找不到血壓數字，請重拍一張，或直接輸入。','bad');
+    if(!got)say('照片上讀不到數字。請避開反光、讓螢幕佔滿畫面再拍一次，或直接輸入。'+tip,'bad');
     else if(got<3||r.sure!==true)say('有些數字看不太清楚，請仔細對照照片，需要時修改。'+tip,'bad');
     else say('請對照照片，三個數字都對再存。'+tip);
   }catch(e){if(cur!==me||e?.code==='cancelled')return;
@@ -313,8 +328,20 @@ $('setForm').onsubmit=async e=>{e.preventDefault();const o={},m=$('setMsg'),no=s
 function summary(){const rs=inRange(),f=a=>a.length?`${avg(a.map(r=>r.sys))}/${avg(a.map(r=>r.dia))} mmHg（${a.length} 次）`:'無';const am=rs.filter(r=>new Date(r.t).getHours()<12),pm=rs.filter(r=>new Date(r.t).getHours()>=12);
   return [`居家血壓摘要（${range?'最近 '+range+' 天':'全部紀錄'}）`,`平均：${f(rs)}`,`上午：${f(am)}`,`下午與晚上：${f(pm)}`,`平均脈搏：${avg(rs.filter(r=>r.pulse).map(r=>r.pulse))??'無'} 下／分`,`最高收縮壓：${rs.length?Math.max(...rs.map(r=>r.sys)):'無'}`,`目標：< ${T.sysHi}/${T.diaHi} mmHg，範圍內 ${rs.filter(r=>judge(r).c==='ok').length}/${rs.length} 次`,'',...rs.map(r=>`${local(r.t).replace('T',' ')}  ${r.sys}/${r.dia}  脈搏 ${r.pulse??'–'}${r.note?'  '+r.note:''}`)].join('\n')}
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(summary());toast('已複製，可以貼到 LINE 或記事本')}catch{toast('這裡無法複製，請改用截圖')}};
+if(navigator.share){$('share').hidden=false;$('share').onclick=()=>navigator.share({text:summary()}).catch(e=>{if(e.name!=='AbortError')toast('這裡無法分享，請改用「複製摘要」')})}
+/* 還原：讀回本 APP 匯出的 CSV，已有的紀錄會略過 */
+$('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!store)return;
+  let add=0,skip=0,bad=0;const has=new Set(all().map(r=>[local(r.t),r.sys,r.dia,r.pulse??''].join()));
+  try{for(const l of (await f.text()).split(/\r?\n/).slice(1)){if(!l.trim())continue;
+    const m=l.match(/^"?(\d{4})[-\/](\d{1,2})[-\/](\d{1,2}) (\d{1,2}):(\d\d)(?::\d\d)?"?,(\d{2,3}),(\d{2,3}),(\d{0,3})(?:,(.*))?$/);
+    if(!m||+m[6]<=+m[7]){bad++;continue}
+    const t=+new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]),rec={t,sys:+m[6],dia:+m[7],pulse:m[8]?+m[8]:null,note:(m[9]||'').replace(/^"|"$/g,'').replace(/""/g,'"').replace(/^'(?=[=+\-@])/,'').slice(0,100)};
+    const k=[local(t),rec.sys,rec.dia,rec.pulse??''].join();if(has.has(k)){skip++;continue}
+    await store.put('r'+t+'-'+Math.random().toString(36).slice(2,8),rec);has.add(k);add++}
+    draw();toast(`還原 ${add} 筆`+(skip?`，${skip} 筆原本就有`:'')+(bad?`，${bad} 行看不懂已略過`:''))}
+  catch{draw();toast(`還原中斷，已還原 ${add} 筆`)}};
 $('csv').onclick=async()=>{const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',d='\ufeff日期時間,收縮壓,舒張壓,脈搏,備註\r\n'+all().map(r=>[local(r.t).replace('T',' '),r.sys,r.dia,r.pulse??'',q(r.note||'')].join(',')).join('\r\n');
-  try{await dl(`血壓紀錄-${dkey(Date.now())}.csv`,d)}catch{toast('沒有下載')}};
+  try{await dl(`血壓紀錄-${dkey(Date.now())}.csv`,d)}catch(e){if(e?.name!=='AbortError')toast('沒有匯出')}};
 
 /* ---- 儲存 ---- */
 const clean=(id,d)=>({id,t:+d.t,sys:+d.sys,dia:+d.dia,pulse:d.pulse?+d.pulse:null,note:d.note?String(d.note):''});
@@ -324,8 +351,25 @@ function localStore(){
   const K='bp-diary',g=()=>{try{return JSON.parse(localStorage.getItem(K))||{}}catch{return{}}},s=o=>localStorage.setItem(K,JSON.stringify(o));
   const load=()=>{const o=g();live=new Map(Object.entries(o.r||{}).map(([i,d])=>[i,clean(i,d)]));setT(o.s)};
   store={put:async(i,r)=>{const o=g();(o.r??={})[i]=r;s(o);load();draw()},del:async i=>{const o=g();delete o.r?.[i];s(o);load();draw()},setTargets:async t=>{const o=g();o.s=t;s(o)}};
-  load();ready=true;warn('目前的紀錄只存在這支手機的瀏覽器裡，清除瀏覽資料會一起刪掉。');
-  dl=async(n,d)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d],{type:'text/csv'}));a.download=n;a.click()};$('csv').hidden=false;draw();
+  load();ready=true;
+  dl=async(n,d)=>{const f=new File([d],n,{type:'text/csv'});
+    if(/iPhone|iPad|Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]}))return navigator.share({files:[f]});
+    const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click()};
+  for(const i of ['csv','impL','where'])$(i).hidden=false;
+  addEventListener('storage',()=>{load();draw()});
+  navigator.storage?.persist?.().catch(()=>{});
+  if(location.protocol==='https:')navigator.serviceWorker?.register('sw.js').catch(()=>{});
+  setup();draw();
+}
+/* 第一次開啟的引導：LINE 內建瀏覽器和 Safari 的資料與主畫面 APP 是分開的，所以先裝再記 */
+function setup(){
+  const ua=navigator.userAgent,ios=/iPhone|iPad/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),app=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches,s=$('setup');
+  if(app)return;
+  const inApp=/ Line\/|FBAN|FBAV|Instagram|MicroMessenger/.test(ua);
+  if(inApp){const u=new URL(location.href);u.searchParams.set('openExternalBrowser','1');
+    s.innerHTML=(/ Line\//.test(ua)?'<b>請改用 Safari 打開</b><p style="margin:6px 0 10px">在 LINE 裡面記的血壓，之後會找不到。</p><a class="btn main"></a>':'<b>請改用 Safari 打開</b><p>按畫面上的「⋯」，選「用 Safari 開啟」。在這裡記的血壓，之後會找不到。</p>');
+    const a=s.querySelector('a');if(a){a.href=u.href;a.textContent='用 Safari 打開'}s.hidden=false;return}
+  if(ios){s.innerHTML='<b>第一次使用，先放到手機桌面</b><ol><li>按 Safari 的「分享」按鈕（方框加向上箭頭；看不到就先按「⋯」）</li><li>往下找，選「加入主畫面」，再按「加入」</li><li>以後都從桌面的「血壓日記」打開</li></ol><p class="soft">請先做這一步再開始記錄。在 Safari 裡記的資料不會帶到桌面的 APP，而且太久沒開可能會被清掉。</p>';s.hidden=false}
 }
 async function boot(){
   if(!window.claude?.use)return localStore();
