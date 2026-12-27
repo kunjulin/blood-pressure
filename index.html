@@ -33,6 +33,7 @@ button,label.btn{min-height:48px;border-radius:12px;border:2px solid var(--line)
 .main{background:var(--btn)!important;color:var(--onbtn)!important;border-color:var(--btn)!important}
 :is(button,input,select,svg):focus-visible,label.btn:focus-within{outline:3px solid var(--dia);outline-offset:2px}
 [hidden]{display:none!important}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}header h1{margin:0;overflow-wrap:anywhere}header button{flex:none;font-size:16px;padding:6px 12px}
 .soft{color:var(--soft);font-size:16px}
 .top{display:grid;gap:16px}
 .lcd{background:var(--lcd);color:var(--seg);border-radius:18px;padding:16px 18px;box-shadow:inset 0 3px 10px #0004}
@@ -76,9 +77,10 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 </head>
 <body>
 <main>
-<h1>血壓日記</h1>
+<header><h1 id="title">血壓日記</h1><button id="nameBtn">設定名字</button></header>
 <p class="note" id="warn" role="status" hidden></p>
 <section class="note" id="setup" hidden></section>
+<section class="note" id="who" hidden><b>這是誰的血壓？</b><p style="margin:4px 0 10px">填上名字，傳給家人或醫師時才不會弄錯人。</p><button class="main" id="whoBtn" style="width:100%">填寫名字</button></section>
 <div class="top">
   <section class="lcd" id="lcd" aria-label="最近一次紀錄"></section>
   <div class="state" id="state"></div>
@@ -127,6 +129,10 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 </form></dialog>
 <dialog id="setDlg" aria-labelledby="st"><form id="setForm" novalidate><h2 id="st">調整目標範圍</h2><div id="setF"></div><p class="note bad" id="setMsg" hidden></p>
   <div class="two"><button class="main" type="submit">儲存</button><button type="button" id="setReset">恢復預設</button><button type="button" id="setCancel">取消</button></div></form></dialog>
+<dialog id="nameDlg" aria-labelledby="nt"><form id="nameForm" novalidate><h2 id="nt">這是誰的血壓？</h2>
+  <label class="g">名字或稱呼<input id="who-name" maxlength="20" autocomplete="off" placeholder="例如：王美麗、媽媽"></label>
+  <p class="note bad" id="nameMsg" hidden></p>
+  <div class="two"><button class="main" type="submit">儲存</button><button type="button" id="nameCancel">取消</button></div></form></dialog>
 <div id="toast" role="status" hidden><span></span><button></button></div>
 
 <script src="ocr.js"></script>
@@ -134,7 +140,7 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 {
 const $=i=>document.getElementById(i), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const DEF={sysHi:130,diaHi:80,sysLo:90,diaLo:60,pulLo:60,pulHi:100};
-let T={...DEF}, live=new Map(), old=new Map(), range=30, shown=14, store=null, sample=null, dl=null, ready=false, days=[], sel=null;
+let T={...DEF}, who='', live=new Map(), old=new Map(), range=30, shown=14, store=null, sample=null, dl=null, ready=false, days=[], sel=null;
 const p2=n=>String(n).padStart(2,'0');
 const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
 const hm=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
@@ -226,7 +232,9 @@ function drawLog(){
 $('more').onclick=()=>{shown+=30;drawLog()};
 $('log').onclick=e=>{const b=e.target.closest('.row');if(b){const r=all().find(r=>r.id===b.dataset.id);if(r)openForm({edit:r})}};
 function drawRef(){$('ref').innerHTML=[['收縮壓（最高）',`${T.sysLo}–${T.sysHi-1}`],['舒張壓（最低）',`${T.diaLo}–${T.diaHi-1}`],['脈搏',`${T.pulLo}–${T.pulHi}`],['明顯偏高',`${T.sysHi+20}/${T.diaHi+10} 以上`],['非常高','180/120 以上']].map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
-function draw(){drawTop();drawTrend();drawLog();drawRef()}
+const title=()=>who?who+'的血壓日記':'血壓日記';
+function drawName(){$('title').textContent=title();$('nameBtn').textContent=who?'改名字':'設定名字';$('who').hidden=!!who||!ready||!store||!$('setup').hidden}
+function draw(){drawName();drawTop();drawTrend();drawLog();drawRef()}
 
 /* ---- 提示 ---- */
 let tt;function toast(s,btn,fn){const t=$('toast');clearTimeout(tt);t.hidden=false;t.children[0].textContent=s;const b=t.children[1];b.hidden=!btn;b.textContent=btn||'';b.onclick=()=>{t.hidden=true;fn?.()};tt=setTimeout(()=>t.hidden=true,btn?9000:4000)}
@@ -324,9 +332,16 @@ $('setForm').onsubmit=async e=>{e.preventDefault();const o={},m=$('setMsg'),no=s
   if(o.sysLo>=o.sysHi||o.diaLo>=o.diaHi)return no('下限要比上限小。');
   try{await store.setTargets(o);T=o;$('setDlg').close();draw();toast('目標已更新')}catch{no('沒有存成功，請檢查網路後再試。')}};
 
+/* ---- 使用者名字 ---- */
+$('nameBtn').onclick=$('whoBtn').onclick=()=>{$('who-name').value=who;$('nameMsg').hidden=true;$('nameDlg').showModal();$('who-name').focus()};
+$('nameCancel').onclick=()=>$('nameDlg').close();
+$('nameForm').onsubmit=async e=>{e.preventDefault();const n=$('who-name').value.trim(),no=s=>{$('nameMsg').textContent=s;$('nameMsg').hidden=false};
+  if(!n)return no('請填名字或稱呼。');
+  try{await store.setName(n);who=n;$('nameDlg').close();draw();toast('名字已經存好了')}catch{no('沒有存成功，請再試一次。')}};
+
 /* ---- 匯出 ---- */
 function summary(){const rs=inRange(),f=a=>a.length?`${avg(a.map(r=>r.sys))}/${avg(a.map(r=>r.dia))} mmHg（${a.length} 次）`:'無';const am=rs.filter(r=>new Date(r.t).getHours()<12),pm=rs.filter(r=>new Date(r.t).getHours()>=12);
-  return [`居家血壓摘要（${range?'最近 '+range+' 天':'全部紀錄'}）`,`平均：${f(rs)}`,`上午：${f(am)}`,`下午與晚上：${f(pm)}`,`平均脈搏：${avg(rs.filter(r=>r.pulse).map(r=>r.pulse))??'無'} 下／分`,`最高收縮壓：${rs.length?Math.max(...rs.map(r=>r.sys)):'無'}`,`目標：< ${T.sysHi}/${T.diaHi} mmHg，範圍內 ${rs.filter(r=>judge(r).c==='ok').length}/${rs.length} 次`,'',...rs.map(r=>`${local(r.t).replace('T',' ')}  ${r.sys}/${r.dia}  脈搏 ${r.pulse??'–'}${r.note?'  '+r.note:''}`)].join('\n')}
+  return [...(who?[`姓名：${who}`]:[]),`居家血壓摘要（${range?'最近 '+range+' 天':'全部紀錄'}）`,`平均：${f(rs)}`,`上午：${f(am)}`,`下午與晚上：${f(pm)}`,`平均脈搏：${avg(rs.filter(r=>r.pulse).map(r=>r.pulse))??'無'} 下／分`,`最高收縮壓：${rs.length?Math.max(...rs.map(r=>r.sys)):'無'}`,`目標：< ${T.sysHi}/${T.diaHi} mmHg，範圍內 ${rs.filter(r=>judge(r).c==='ok').length}/${rs.length} 次`,'',...rs.map(r=>`${local(r.t).replace('T',' ')}  ${r.sys}/${r.dia}  脈搏 ${r.pulse??'–'}${r.note?'  '+r.note:''}`)].join('\n')}
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(summary());toast('已複製，可以貼到 LINE 或記事本')}catch{toast('這裡無法複製，請改用截圖')}};
 if(navigator.share){$('share').hidden=false;$('share').onclick=()=>navigator.share({text:summary()}).catch(e=>{if(e.name!=='AbortError')toast('這裡無法分享，請改用「複製摘要」')})}
 /* 還原：讀回本 APP 匯出的 CSV，已有的紀錄會略過 */
@@ -341,7 +356,7 @@ $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!
     draw();toast(`還原 ${add} 筆`+(skip?`，${skip} 筆原本就有`:'')+(bad?`，${bad} 行看不懂已略過`:''))}
   catch{draw();toast(`還原中斷，已還原 ${add} 筆`)}};
 $('csv').onclick=async()=>{const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',d='\ufeff日期時間,收縮壓,舒張壓,脈搏,備註\r\n'+all().map(r=>[local(r.t).replace('T',' '),r.sys,r.dia,r.pulse??'',q(r.note||'')].join(',')).join('\r\n');
-  try{await dl(`血壓紀錄-${dkey(Date.now())}.csv`,d)}catch(e){if(e?.name!=='AbortError')toast('沒有匯出')}};
+  try{await dl(`血壓紀錄-${who?who.replace(/[\\/:*?"<>|\s]/g,'_')+'-':''}${dkey(Date.now())}.csv`,d)}catch(e){if(e?.name!=='AbortError')toast('沒有匯出')}};
 
 /* ---- 儲存 ---- */
 const clean=(id,d)=>({id,t:+d.t,sys:+d.sys,dia:+d.dia,pulse:d.pulse?+d.pulse:null,note:d.note?String(d.note):''});
@@ -349,8 +364,8 @@ const valid=r=>r.t>0&&r.sys>0&&r.dia>0;
 const setT=d=>{T={...DEF};for(const [k,,a,b] of SF)if(+d?.[k]>=a&&+d[k]<=b)T[k]=+d[k]};
 function localStore(){
   const K='bp-diary',g=()=>{try{return JSON.parse(localStorage.getItem(K))||{}}catch{return{}}},s=o=>localStorage.setItem(K,JSON.stringify(o));
-  const load=()=>{const o=g();live=new Map(Object.entries(o.r||{}).map(([i,d])=>[i,clean(i,d)]));setT(o.s)};
-  store={put:async(i,r)=>{const o=g();(o.r??={})[i]=r;s(o);load();draw()},del:async i=>{const o=g();delete o.r?.[i];s(o);load();draw()},setTargets:async t=>{const o=g();o.s=t;s(o)}};
+  const load=()=>{const o=g();live=new Map(Object.entries(o.r||{}).map(([i,d])=>[i,clean(i,d)]));setT(o.s);who=typeof o.n==='string'?o.n:''};
+  store={put:async(i,r)=>{const o=g();(o.r??={})[i]=r;s(o);load();draw()},del:async i=>{const o=g();delete o.r?.[i];s(o);load();draw()},setTargets:async t=>{const o=g();o.s=t;s(o)},setName:async n=>{const o=g();o.n=n;s(o)}};
   load();ready=true;
   dl=async(n,d)=>{const f=new File([d],n,{type:'text/csv'});
     if(/iPhone|iPad|Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]}))return navigator.share({files:[f]});
@@ -379,7 +394,7 @@ async function boot(){
   const db=await claude.use('db');
   if(!db){clearTimeout(slow);ready=true;warn('請先登入 Claude 帳號再打開這個連結，才能看到和儲存紀錄。');return draw()}
   const col=db.collection('readings');
-  store={put:(i,r)=>col.doc(i).set(r),del:i=>col.doc(i).delete(),setTargets:o=>db.doc('settings/targets').set(o)};
+  store={put:(i,r)=>col.doc(i).set(r),del:i=>col.doc(i).delete(),setTargets:o=>db.doc('settings/targets').set(o),setName:n=>db.doc('settings/profile').set({name:n})};
   claude.use('user').then(async u=>{if(u&&await u.canEdit()===false){store=null;clearTimeout(slow);warn('您目前只能開啟頁面，看不到也不能儲存紀錄。請家人在「分享」用 Email 邀請您，並設為「編輯者」。')}}).catch(()=>{});
   const dead=()=>{clearTimeout(slow);ready=true;warn('和紀錄的連線中斷了，請關掉頁面再重新打開。');draw()};
   let paged=false;
@@ -390,6 +405,7 @@ async function boot(){
     if(s.size===1000&&!s.metadata.fromCache&&!paged){paged=true;try{let last=s.docs.at(-1).data().t,q;do{q=await col.where('t','<=',last).orderBy('t','desc').limit(1000).get();q.docs.forEach(d=>{const r=clean(d.id,d.data());if(valid(r))old.set(d.id,r)});const z=q.docs.at(-1)?.data().t;if(z===last)break;last=z}while(q.size===1000);draw()}catch{paged=false}}
   },dead);
   db.doc('settings/targets').onSnapshot(s=>{if(s.exists){setT(s.data());draw()}},()=>{});
+  db.doc('settings/profile').onSnapshot(s=>{if(s.exists){who=String(s.data().name||'').slice(0,20);draw()}},()=>{});
 }
 const ro=new ResizeObserver(()=>charts());ro.observe($('chartB'));
 draw();boot();
