@@ -34,6 +34,8 @@ button,label.btn{min-height:48px;border-radius:12px;border:2px solid var(--line)
 :is(button,input,select,svg):focus-visible,label.btn:focus-within{outline:3px solid var(--dia);outline-offset:2px}
 [hidden]{display:none!important}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}header h1{margin:0;overflow-wrap:anywhere}header button{flex:none;font-size:16px;padding:6px 12px}
+.ppl{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.ppl button{flex:1 1 auto;min-height:56px;font-size:21px;overflow-wrap:anywhere}.ppl .add{flex:0 1 auto;font-size:16px;font-weight:500}.ppl [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#pick.miss{outline:3px solid var(--bad);outline-offset:6px;border-radius:12px}#pick p{font-weight:700;margin-bottom:6px;font-size:20px}
 .soft{color:var(--soft);font-size:16px}
 .top{display:grid;gap:16px}
 .lcd{background:var(--lcd);color:var(--seg);border-radius:18px;padding:16px 18px;box-shadow:inset 0 3px 10px #0004}
@@ -78,6 +80,7 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 <body>
 <main>
 <header><h1 id="title">血壓日記</h1><button id="nameBtn">設定名字</button></header>
+<div id="tabs" class="ppl" role="group" aria-label="切換使用者" hidden></div>
 <p class="note" id="warn" role="status" hidden></p>
 <section class="note" id="setup" hidden></section>
 <section class="note" id="who" hidden><b>這是誰的血壓？</b><p style="margin:4px 0 10px">填上名字，傳給家人或醫師時才不會弄錯人。</p><button class="main" id="whoBtn" style="width:100%">填寫名字</button></section>
@@ -122,6 +125,7 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
   <h2 id="dt"></h2>
   <img id="pic" alt="血壓計照片" hidden>
   <p class="note" id="msg" role="status" hidden></p>
+  <div id="pick" hidden><p id="pickT">這是誰的血壓？</p><div class="ppl" id="pickB" role="group" aria-labelledby="pickT"></div></div>
   <div id="nums"></div>
   <label class="g">量測時間<input id="when" type="datetime-local"></label>
   <label class="g">備註（可不填）<input id="memo" maxlength="100" placeholder="例如：剛吃完藥、頭有點暈"></label>
@@ -132,7 +136,7 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 <dialog id="nameDlg" aria-labelledby="nt"><form id="nameForm" novalidate><h2 id="nt">這是誰的血壓？</h2>
   <label class="g">名字或稱呼<input id="who-name" maxlength="20" autocomplete="off" placeholder="例如：王美麗、媽媽"></label>
   <p class="note bad" id="nameMsg" hidden></p>
-  <div class="two"><button class="main" type="submit">儲存</button><button type="button" id="nameCancel">取消</button></div></form></dialog>
+  <div class="two"><button class="main" type="submit">儲存</button><button type="button" id="nameDel" class="bad">移除這個人</button><button type="button" id="nameCancel">取消</button></div></form></dialog>
 <div id="toast" role="status" hidden><span></span><button></button></div>
 
 <script src="ocr.js"></script>
@@ -140,13 +144,26 @@ input{background:var(--card);border:2px solid var(--line);border-radius:12px;pad
 {
 const $=i=>document.getElementById(i), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const DEF={sysHi:130,diaHi:80,sysLo:90,diaLo:60,pulLo:60,pulHi:100};
-let T={...DEF}, who='', live=new Map(), old=new Map(), range=30, shown=14, store=null, sample=null, dl=null, ready=false, days=[], sel=null;
+let T={...DEF}, who='', people=[{id:'p1',name:'',s:{...DEF}}], me='p1', live=new Map(), old=new Map(), range=30, shown=14, store=null, sample=null, dl=null, ready=false, days=[], sel=null;
 const p2=n=>String(n).padStart(2,'0');
 const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
 const hm=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
 const local=t=>dkey(t)+'T'+hm(t);
 const dname=k=>{const d=new Date(k+'T12:00');return (d.getMonth()+1)+'月'+d.getDate()+'日（'+'日一二三四五六'[d.getDay()]+'）'};
-const all=()=>[...new Map([...old,...live]).values()].sort((a,b)=>b.t-a.t);
+const every=()=>[...new Map([...old,...live]).values()].sort((a,b)=>b.t-a.t);
+const all=()=>every().filter(r=>r.p===me);
+/* 使用者：沒有標記是誰的舊紀錄，都屬於第一個人（p1） */
+const targets=d=>{const o={...DEF};for(const [k,,a,b] of SF)if(+d?.[k]>=a&&+d[k]<=b)o[k]=+d[k];return o};
+const mark=id=>{me=id;try{localStorage.setItem('bp-me',id)}catch{}};
+function setPeople(l){
+  const a=(Array.isArray(l)?l:[]).filter(x=>x&&typeof x.id==='string').map(x=>({id:x.id,name:String(x.name||'').slice(0,20),s:targets(x.s)}));
+  people=a.length?a:[{id:'p1',name:'',s:{...DEF}}];
+  let m=me;try{m=localStorage.getItem('bp-me')||me}catch{}
+  use(people.some(x=>x.id===m)?m:people[0].id);
+}
+function use(id){mark(id);const x=people.find(x=>x.id===id);who=x.name;T=x.s}
+const nameOf=id=>people.find(x=>x.id===id)?.name||'';
+const pid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
 const warn=s=>{$('warn').hidden=!s;$('warn').textContent=s||''};
 
@@ -233,7 +250,9 @@ $('more').onclick=()=>{shown+=30;drawLog()};
 $('log').onclick=e=>{const b=e.target.closest('.row');if(b){const r=all().find(r=>r.id===b.dataset.id);if(r)openForm({edit:r})}};
 function drawRef(){$('ref').innerHTML=[['收縮壓（最高）',`${T.sysLo}–${T.sysHi-1}`],['舒張壓（最低）',`${T.diaLo}–${T.diaHi-1}`],['脈搏',`${T.pulLo}–${T.pulHi}`],['明顯偏高',`${T.sysHi+20}/${T.diaHi+10} 以上`],['非常高','180/120 以上']].map(([a,b])=>`<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}
 const title=()=>who?who+'的血壓日記':'血壓日記';
-function drawName(){$('title').textContent=title();$('nameBtn').textContent=who?'改名字':'設定名字';$('who').hidden=!!who||!ready||!store||!$('setup').hidden}
+function drawName(){$('title').textContent=title();$('nameBtn').textContent=who?'改名字':'設定名字';$('who').hidden=!!who||!ready||!store||!$('setup').hidden;
+  $('tabs').hidden=!who;$('tabs').innerHTML=(people.length>1?people.map(x=>`<button data-p="${esc(x.id)}" aria-pressed="${x.id===me}">${esc(x.name)}</button>`).join(''):'')+(people.length<6?'<button class="add">＋ 加一個人</button>':'')}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p){use(b.dataset.p);shown=14;draw()}else nameForm(true)};
 function draw(){drawName();drawTop();drawTrend();drawLog();drawRef()}
 
 /* ---- 提示 ---- */
@@ -245,7 +264,7 @@ $('nums').innerHTML=F.map(([k,l])=>`<div class="f"><label for="${k}">${l}</label
 let cur=null,queue=[],total=0;
 const say=(s,c='')=>{$('msg').hidden=!s;$('msg').className='note '+c;$('msg').textContent=s||''};
 function openForm(o){
-  cur={edit:o.edit||null,touched:{},timeTouched:!!o.t,ctl:null,ack:'',url:null};
+  cur={edit:o.edit||null,touched:{},timeTouched:!!o.t,ctl:null,ack:'',url:null,p:o.edit?o.edit.p:people.length>1?null:me};picks();
   const r=o.edit||o.vals||{};
   $('dt').textContent=o.edit?'修改紀錄':o.file?(total>1?`確認數字（第 ${total-queue.length} 張，共 ${total} 張）`:'確認數字'):'輸入血壓';
   for(const [k] of F)$(k).value=r[k]??'';
@@ -255,6 +274,10 @@ function openForm(o){
   if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0;
   if(o.file)readPhoto(o.file,cur);
 }
+function picks(){$('pick').hidden=people.length<2;$('pick').className='';
+  $('pickB').innerHTML=people.map(x=>`<button type="button" data-p="${esc(x.id)}" aria-pressed="${x.id===cur.p}">${esc(x.name)}</button>`).join('');
+  $('save').textContent=people.length>1&&cur.p?`數字正確，存給${nameOf(cur.p)}`:'數字正確，存起來'}
+$('pickB').onclick=e=>{const b=e.target.closest('button');if(b){cur.p=b.dataset.p;cur.ack='';picks()}};
 function closeForm(){cur?.ctl?.abort();if(cur?.url)URL.revokeObjectURL(cur.url);cur=null;if(queue.length)next();else $('dlg').close()}
 function next(){openForm({file:queue.shift()})}
 $('photo').onchange=e=>{queue=[...e.target.files];total=queue.length;e.target.value='';if(total)next()};
@@ -305,18 +328,21 @@ async function readPhoto(file,me){
   }catch(e){if(cur!==me||e?.code==='cancelled')return;
     say(({not_granted:'沒有允許使用自動辨識，請看著照片輸入數字。',rate_limited:'自動辨識的用量暫時滿了，請先自己輸入數字。',session_expired:'登入過期了，請重新登入。這次可以先抄下數字。'})[e?.code]||'這張照片辨識失敗，請看著照片輸入數字，或重拍一張。','bad')}
 }
+const me0=c=>{if(c.p)return true;say('請先選這是誰的血壓。','bad');$('pick').className='miss';$('pick').scrollIntoView({block:'center'});return false};
 $('form').onsubmit=async e=>{e.preventDefault();const me=cur;if(!me||$('save').disabled)return;
+  if(!me0(me))return;
   const v={};for(const [k,l,a,b] of F){const s=$(k).value;if(k==='pulse'&&!s){v[k]=null;continue}v[k]=+s;if(!s||v[k]<a||v[k]>b){say(`${l}要填 ${a} 到 ${b} 之間的數字。`,'bad');$(k).focus();return}}
   if(v.dia>=v.sys){say('最低血壓應該比最高血壓小，請再看一次。','bad');return}
   let t=me.timeTouched?+new Date($('when').value):me.edit?me.edit.t:Date.now();
   if(me.edit&&$('when').value===local(me.edit.t))t=me.edit.t;
   if(!t){say('請填量測時間。','bad');return}
   if(t>Date.now()+6e4){say('量測時間在未來，請修改。','bad');return}
-  if(me.ack!=='dup'&&all().some(r=>r.id!==me.edit?.id&&Math.abs(r.t-t)<6e4&&r.sys===v.sys&&r.dia===v.dia)){me.ack='dup';say('同一時間已經有一樣的紀錄了。如果真的要再存一筆，請再按一次。','bad');return}
+  const dup=every().find(r=>r.id!==me.edit?.id&&Math.abs(r.t-t)<6e4&&r.sys===v.sys&&r.dia===v.dia);
+  if(me.ack!=='dup'&&dup){me.ack='dup';say((nameOf(dup.p)&&people.length>1?nameOf(dup.p)+'在':'')+'同一時間已經有一樣的紀錄了。如果真的要再存一筆，請再按一次。','bad');return}
   if(!store){say('還沒連上儲存空間，請稍等一下再按一次。','bad');return}
-  const id=me.edit?.id||'r'+t+'-'+Math.random().toString(36).slice(2,8), rec={t,...v,note:$('memo').value.trim()};
+  const id=me.edit?.id||'r'+t+'-'+Math.random().toString(36).slice(2,8), rec={t,...v,note:$('memo').value.trim(),p:me.p};
   $('save').disabled=true;me.ctl?.abort();
-  try{await store.put(id,rec);if(old.has(id))old.set(id,{id,...rec});if(cur===me)closeForm();draw();toast('已經存好了')}
+  try{await store.put(id,rec);if(old.has(id))old.set(id,{id,...rec});use(rec.p);if(cur===me)closeForm();draw();if(!me.edit)scrollTo(0,0);toast(people.length>1?`已經存到${who}的紀錄`:'已經存好了')}
   catch(x){$('save').disabled=false;if(cur===me)say(x?.code==='invalid_argument'?'您目前沒有寫入權限。請家人在「分享」把您設為「編輯者」。':'沒有存成功，請檢查網路後再按一次。','bad')}
 };
 $('del').onclick=async()=>{const {id,...r}=cur.edit;try{await store.del(id);old.delete(id);closeForm();draw();toast('已刪除','復原',()=>store.put(id,r).catch(()=>toast('復原失敗，請檢查網路')))}catch{say('刪除失敗，請檢查網路後再試。','bad')}};
@@ -325,47 +351,65 @@ $('del').onclick=async()=>{const {id,...r}=cur.edit;try{await store.del(id);old.
 const SF=[['sysHi','收縮壓要低於',100,170],['sysLo','收縮壓不低於',70,120],['diaHi','舒張壓要低於',60,110],['diaLo','舒張壓不低於',40,75],['pulLo','脈搏最慢',35,80],['pulHi','脈搏最快',80,140]];
 $('setF').innerHTML=SF.map(([k,l])=>`<label class="g">${l}<input id="${k}" inputmode="numeric" maxlength="3"></label>`).join('');
 const fill=o=>SF.forEach(([k])=>$(k).value=o[k]);
-$('setBtn').onclick=()=>{fill(T);$('setMsg').hidden=true;$('setDlg').showModal()};
+$('setBtn').onclick=()=>{fill(T);$('st').textContent=people.length>1?`調整${who}的目標範圍`:'調整目標範圍';$('setMsg').hidden=true;$('setDlg').showModal()};
 $('setCancel').onclick=()=>$('setDlg').close();$('setReset').onclick=()=>fill(DEF);
 $('setForm').onsubmit=async e=>{e.preventDefault();const o={},m=$('setMsg'),no=s=>{m.textContent=s;m.hidden=false};
   for(const [k,l,a,b] of SF){o[k]=+$(k).value;if(!(o[k]>=a&&o[k]<=b))return no(`${l}要在 ${a} 到 ${b} 之間。`)}
   if(o.sysLo>=o.sysHi||o.diaLo>=o.diaHi)return no('下限要比上限小。');
-  try{await store.setTargets(o);T=o;$('setDlg').close();draw();toast('目標已更新')}catch{no('沒有存成功，請檢查網路後再試。')}};
+  try{const l=people.map(x=>x.id===me?{...x,s:o}:x);await store.savePeople(l);setPeople(l);$('setDlg').close();draw();toast('目標已更新')}catch{no('沒有存成功，請檢查網路後再試。')}};
 
 /* ---- 使用者名字 ---- */
-$('nameBtn').onclick=$('whoBtn').onclick=()=>{$('who-name').value=who;$('nameMsg').hidden=true;$('nameDlg').showModal();$('who-name').focus()};
+let adding=false;
+function nameForm(add){adding=add;$('nt').textContent=add?'再加一個人':'這是誰的血壓？';$('who-name').value=add?'':who;$('nameMsg').hidden=true;$('nameDel').hidden=add||people.length<2;$('nameDlg').showModal();$('who-name').focus()}
+$('nameBtn').onclick=$('whoBtn').onclick=()=>nameForm(false);
 $('nameCancel').onclick=()=>$('nameDlg').close();
-$('nameForm').onsubmit=async e=>{e.preventDefault();const n=$('who-name').value.trim(),no=s=>{$('nameMsg').textContent=s;$('nameMsg').hidden=false};
-  if(!n)return no('請填名字或稱呼。');
-  try{await store.setName(n);who=n;$('nameDlg').close();draw();toast('名字已經存好了')}catch{no('沒有存成功，請再試一次。')}};
+const nameNo=s=>{$('nameMsg').textContent=s;$('nameMsg').hidden=false};
+async function keep(l,id,msg){try{await store.savePeople(l);mark(id);setPeople(l);$('nameDlg').close();draw();toast(msg)}catch{nameNo('沒有存成功，請再試一次。')}}
+$('nameForm').onsubmit=e=>{e.preventDefault();const n=$('who-name').value.trim();
+  if(!n)return nameNo('請填名字或稱呼。');
+  if(people.some(x=>x.name===n&&(adding||x.id!==me)))return nameNo('已經有一樣的名字了，請換一個，才不會弄混。');
+  if(!store)return nameNo('還沒連上儲存空間，請稍等再試。');
+  if(adding){const id=pid();return keep([...people,{id,name:n,s:{...DEF}}],id,`已經加上${n}`)}
+  return keep(people.map(x=>x.id===me?{...x,name:n}:x),me,'名字已經存好了')};
+$('nameDel').onclick=()=>{if(all().length)return nameNo(`${who}還有 ${all().length} 筆紀錄，為了避免誤刪，不能移除。`);
+  const l=people.filter(x=>x.id!==me);keep(l,l[0].id,`已經移除${who}`)};
 
 /* ---- 匯出 ---- */
 function summary(){const rs=inRange(),f=a=>a.length?`${avg(a.map(r=>r.sys))}/${avg(a.map(r=>r.dia))} mmHg（${a.length} 次）`:'無';const am=rs.filter(r=>new Date(r.t).getHours()<12),pm=rs.filter(r=>new Date(r.t).getHours()>=12);
   return [...(who?[`姓名：${who}`]:[]),`居家血壓摘要（${range?'最近 '+range+' 天':'全部紀錄'}）`,`平均：${f(rs)}`,`上午：${f(am)}`,`下午與晚上：${f(pm)}`,`平均脈搏：${avg(rs.filter(r=>r.pulse).map(r=>r.pulse))??'無'} 下／分`,`最高收縮壓：${rs.length?Math.max(...rs.map(r=>r.sys)):'無'}`,`目標：< ${T.sysHi}/${T.diaHi} mmHg，範圍內 ${rs.filter(r=>judge(r).c==='ok').length}/${rs.length} 次`,'',...rs.map(r=>`${local(r.t).replace('T',' ')}  ${r.sys}/${r.dia}  脈搏 ${r.pulse??'–'}${r.note?'  '+r.note:''}`)].join('\n')}
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(summary());toast('已複製，可以貼到 LINE 或記事本')}catch{toast('這裡無法複製，請改用截圖')}};
 if(navigator.share){$('share').hidden=false;$('share').onclick=()=>navigator.share({text:summary()}).catch(e=>{if(e.name!=='AbortError')toast('這裡無法分享，請改用「複製摘要」')})}
-/* 還原：讀回本 APP 匯出的 CSV，已有的紀錄會略過 */
+/* 還原：讀回本 APP 匯出的 CSV，已有的紀錄會略過；依「姓名」欄分給各人，沒有姓名就給目前這個人 */
+function parseCSV(s){const o=[[]];let f='',q=false;const end=()=>{o.at(-1).push(f);f=''};
+  for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='"'){if(s[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;else if(c===',')end();else if(c==='\n'){end();o.push([])}else if(c!=='\r')f+=c}
+  end();return o.filter(r=>r.some(x=>x.trim()))}
 $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!store)return;
-  let add=0,skip=0,bad=0;const has=new Set(all().map(r=>[local(r.t),r.sys,r.dia,r.pulse??''].join()));
-  try{for(const l of (await f.text()).split(/\r?\n/).slice(1)){if(!l.trim())continue;
-    const m=l.match(/^"?(\d{4})[-\/](\d{1,2})[-\/](\d{1,2}) (\d{1,2}):(\d\d)(?::\d\d)?"?,(\d{2,3}),(\d{2,3}),(\d{0,3})(?:,(.*))?$/);
-    if(!m||+m[6]<=+m[7]){bad++;continue}
-    const t=+new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]),rec={t,sys:+m[6],dia:+m[7],pulse:m[8]?+m[8]:null,note:(m[9]||'').replace(/^"|"$/g,'').replace(/""/g,'"').replace(/^'(?=[=+\-@])/,'').slice(0,100)};
-    const k=[local(t),rec.sys,rec.dia,rec.pulse??''].join();if(has.has(k)){skip++;continue}
-    await store.put('r'+t+'-'+Math.random().toString(36).slice(2,8),rec);has.add(k);add++}
+  let add=0,skip=0,bad=0;const key=r=>[r.p,local(r.t),r.sys,r.dia,r.pulse??''].join(),has=new Set(every().map(key)),un=s=>(s||'').replace(/^'(?=[=+\-@])/,'').trim();
+  try{const rows=parseCSV((await f.text()).replace(/^\ufeff/,'')),ni=(rows.shift()||[]).indexOf('姓名'),recs=[];let l=people.map(x=>({...x}));
+    for(const c of rows){const m=(c[0]||'').match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2}) (\d{1,2}):(\d\d)/),n=c.slice(1,4).map(x=>/^\d{2,3}$/.test((x||'').trim())?+x:null);
+      if(!m||!n[0]||!n[1]||n[0]<=n[1]){bad++;continue}
+      const name=ni<0?'':un(c[ni]).slice(0,20);let p=me;
+      if(name){let x=l.find(x=>x.name===name);
+        if(!x&&l.length===1&&!l[0].name&&!every().length){x=l[0];x.name=name}
+        if(!x){x={id:pid(),name,s:{...DEF}};l.push(x)}p=x.id}
+      recs.push({t:+new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]),sys:n[0],dia:n[1],pulse:n[2],note:un(c[4]).slice(0,100),p})}
+    if(l.length>1&&l.some(x=>!x.name)){toast('請先按「設定名字」填上目前這個人的名字，再還原。');return}
+    if(l.length>6){toast('備份裡的人太多，最多 6 位。沒有還原。');return}
+    if(JSON.stringify(l)!==JSON.stringify(people)){await store.savePeople(l);setPeople(l)}
+    for(const r of recs){const k=key(r);if(has.has(k)){skip++;continue}await store.put('r'+r.t+'-'+Math.random().toString(36).slice(2,8),r);has.add(k);add++}
     draw();toast(`還原 ${add} 筆`+(skip?`，${skip} 筆原本就有`:'')+(bad?`，${bad} 行看不懂已略過`:''))}
   catch{draw();toast(`還原中斷，已還原 ${add} 筆`)}};
-$('csv').onclick=async()=>{const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',d='\ufeff日期時間,收縮壓,舒張壓,脈搏,備註\r\n'+all().map(r=>[local(r.t).replace('T',' '),r.sys,r.dia,r.pulse??'',q(r.note||'')].join(',')).join('\r\n');
-  try{await dl(`血壓紀錄-${who?who.replace(/[\\/:*?"<>|\s]/g,'_')+'-':''}${dkey(Date.now())}.csv`,d)}catch(e){if(e?.name!=='AbortError')toast('沒有匯出')}};
+$('csv').onclick=async()=>{const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',d='\ufeff日期時間,收縮壓,舒張壓,脈搏,備註,姓名\r\n'+every().map(r=>[local(r.t).replace('T',' '),r.sys,r.dia,r.pulse??'',q(r.note||''),q(nameOf(r.p))].join(',')).join('\r\n');
+  try{await dl(`血壓紀錄-${who?people.map(x=>x.name).join('_').replace(/[\\/:*?"<>|\s]/g,'_')+'-':''}${dkey(Date.now())}.csv`,d)}catch(e){if(e?.name!=='AbortError')toast('沒有匯出')}};
 
 /* ---- 儲存 ---- */
-const clean=(id,d)=>({id,t:+d.t,sys:+d.sys,dia:+d.dia,pulse:d.pulse?+d.pulse:null,note:d.note?String(d.note):''});
+const clean=(id,d)=>({id,t:+d.t,sys:+d.sys,dia:+d.dia,pulse:d.pulse?+d.pulse:null,note:d.note?String(d.note):'',p:d.p?String(d.p):'p1'});
 const valid=r=>r.t>0&&r.sys>0&&r.dia>0;
-const setT=d=>{T={...DEF};for(const [k,,a,b] of SF)if(+d?.[k]>=a&&+d[k]<=b)T[k]=+d[k]};
 function localStore(){
   const K='bp-diary',g=()=>{try{return JSON.parse(localStorage.getItem(K))||{}}catch{return{}}},s=o=>localStorage.setItem(K,JSON.stringify(o));
-  const load=()=>{const o=g();live=new Map(Object.entries(o.r||{}).map(([i,d])=>[i,clean(i,d)]));setT(o.s);who=typeof o.n==='string'?o.n:''};
-  store={put:async(i,r)=>{const o=g();(o.r??={})[i]=r;s(o);load();draw()},del:async i=>{const o=g();delete o.r?.[i];s(o);load();draw()},setTargets:async t=>{const o=g();o.s=t;s(o)},setName:async n=>{const o=g();o.n=n;s(o)}};
+  const load=()=>{const o=g();live=new Map(Object.entries(o.r||{}).map(([i,d])=>[i,clean(i,d)]));setPeople(o.people||[{id:'p1',name:o.n,s:o.s}])};
+  store={put:async(i,r)=>{const o=g();(o.r??={})[i]=r;s(o);load();draw()},del:async i=>{const o=g();delete o.r?.[i];s(o);load();draw()},savePeople:async l=>{const o=g();o.people=l;s(o)}};
   load();ready=true;
   dl=async(n,d)=>{const f=new File([d],n,{type:'text/csv'});
     if(/iPhone|iPad|Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]}))return navigator.share({files:[f]});
@@ -394,7 +438,7 @@ async function boot(){
   const db=await claude.use('db');
   if(!db){clearTimeout(slow);ready=true;warn('請先登入 Claude 帳號再打開這個連結，才能看到和儲存紀錄。');return draw()}
   const col=db.collection('readings');
-  store={put:(i,r)=>col.doc(i).set(r),del:i=>col.doc(i).delete(),setTargets:o=>db.doc('settings/targets').set(o),setName:n=>db.doc('settings/profile').set({name:n})};
+  store={put:(i,r)=>col.doc(i).set(r),del:i=>col.doc(i).delete(),savePeople:l=>db.doc('settings/people').set({list:l})};
   claude.use('user').then(async u=>{if(u&&await u.canEdit()===false){store=null;clearTimeout(slow);warn('您目前只能開啟頁面，看不到也不能儲存紀錄。請家人在「分享」用 Email 邀請您，並設為「編輯者」。')}}).catch(()=>{});
   const dead=()=>{clearTimeout(slow);ready=true;warn('和紀錄的連線中斷了，請關掉頁面再重新打開。');draw()};
   let paged=false;
@@ -404,8 +448,7 @@ async function boot(){
     live=new Map(s.docs.map(d=>[d.id,clean(d.id,d.data())]).filter(([,r])=>valid(r)));draw();
     if(s.size===1000&&!s.metadata.fromCache&&!paged){paged=true;try{let last=s.docs.at(-1).data().t,q;do{q=await col.where('t','<=',last).orderBy('t','desc').limit(1000).get();q.docs.forEach(d=>{const r=clean(d.id,d.data());if(valid(r))old.set(d.id,r)});const z=q.docs.at(-1)?.data().t;if(z===last)break;last=z}while(q.size===1000);draw()}catch{paged=false}}
   },dead);
-  db.doc('settings/targets').onSnapshot(s=>{if(s.exists){setT(s.data());draw()}},()=>{});
-  db.doc('settings/profile').onSnapshot(s=>{if(s.exists){who=String(s.data().name||'').slice(0,20);draw()}},()=>{});
+  db.doc('settings/people').onSnapshot(s=>{if(s.exists){setPeople(s.data().list);draw()}},()=>{});
 }
 const ro=new ResizeObserver(()=>charts());ro.observe($('chartB'));
 draw();boot();
