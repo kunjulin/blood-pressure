@@ -69,11 +69,34 @@ function jpegWithExif(base,stamp){
   assert.equal(await p.textContent('#title'),'<i>王美麗的血壓日記');assert.equal(await p.locator('.row').count(),rows);
   await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__t=t}}}));await p.click('#copy');
   assert.match(await p.evaluate(()=>window.__t),/^姓名：<i>王美麗\n/);
-  p=await mk(()=>localStorage.setItem('bp-diary',JSON.stringify({r:{a:{t:Date.now()-1e6,sys:120,dia:70,pulse:60}}})),null,{userAgent:'Mozilla/5.0 Chrome'});
+  p=await mk(()=>localStorage.getItem('bp-diary')||localStorage.setItem('bp-diary',JSON.stringify({r:{a:{t:Date.now()-1e6,sys:120,dia:70,pulse:60}}})),null,{userAgent:'Mozilla/5.0 Chrome'});
   await p.waitForSelector('.row');assert(await p.isVisible('#who'),'舊資料升級後要詢問名字');
   if(out)await p.screenshot({path:out+'/who.png'});
   await p.click('#whoBtn');await p.fill('#who-name','媽媽');await p.click('#nameForm .main');await p.waitForSelector('#who',{state:'hidden'});
   if(out){await p.waitForTimeout(100);await p.screenshot({path:out+'/named.png'})}
+  // 兩個人共用：舊紀錄留給第一個人、存檔一定要選人、互不混雜
+  const D=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('bp-diary')));
+  await p.click('#tabs .add');await p.fill('#who-name','媽媽');await p.click('#nameForm .main');assert.match(await p.textContent('#nameMsg'),/一樣的名字/);
+  await p.fill('#who-name','爸爸');await p.click('#nameForm .main');await p.waitForSelector('#nameDlg',{state:'hidden'});
+  assert.equal(await p.textContent('#title'),'爸爸的血壓日記');assert.equal(await p.locator('.row').count(),0);
+  await p.click('#manual');await p.fill('#sys','151');await p.fill('#dia','85');await p.click('#save');
+  assert.match(await p.textContent('#msg'),/請先選/);assert.equal(Object.keys((await D()).r).length,1);
+  if(out)await p.screenshot({path:out+'/pick.png'});
+  await p.click('#pickB >> text=爸爸');assert.match(await p.textContent('#save'),/存給爸爸/);await p.click('#save');await p.waitForSelector('#dlg',{state:'hidden'});
+  assert.equal(await p.locator('.row').count(),1);assert.match(await p.textContent('.row'),/151\/85/);
+  if(out)await p.screenshot({path:out+'/two.png'});
+  await p.click('#setBtn');await p.fill('#sysHi','140');await p.click('#setForm .main');await p.waitForSelector('#setDlg',{state:'hidden'});
+  assert.match(await p.textContent('#ref'),/90–139/);
+  await p.click('#tabs >> text=媽媽');assert.match(await p.textContent('.row'),/120\/70/);assert.equal(await p.locator('.row').count(),1);assert.match(await p.textContent('#ref'),/90–129/);
+  await p.click('#nameBtn');await p.click('#nameDel');assert.match(await p.textContent('#nameMsg'),/不能移除/);await p.click('#nameCancel');
+  // 記錯人可以改
+  await p.locator('.row').first().click();await p.click('#pickB >> text=爸爸');await p.click('#save');await p.waitForSelector('#dlg',{state:'hidden'});assert.equal(await p.locator('.row').count(),2);
+  await p.reload();await p.waitForSelector('.row');assert.equal(await p.textContent('#title'),'爸爸的血壓日記');
+  await p.click('#tabs >> text=媽媽');await p.click('#manual');await p.fill('#sys','122');await p.fill('#dia','71');await p.click('#pickB >> text=媽媽');await p.click('#save');await p.waitForSelector('#dlg',{state:'hidden'});
+  // 備份 → 新手機還原，兩個人分開
+  const [dlw]=await Promise.all([p.waitForEvent('download'),p.click('#csv')]);const csv2=require('fs').readFileSync(await dlw.path());
+  p=await mk(null,null,{userAgent:'Mozilla/5.0 Chrome'});await p.setInputFiles('#imp',{name:'b.csv',mimeType:'text/csv',buffer:csv2});await p.waitForSelector('text=還原 3 筆');
+  await p.click('#tabs >> text=媽媽');assert.equal(await p.locator('.row').count(),1);await p.click('#tabs >> text=爸爸');assert.equal(await p.locator('.row').count(),2);
   p=await mk(null,null,{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari Line/14.0.0'});
   assert.match(await p.getAttribute('#setup a','href'),/openExternalBrowser=1/);
   assert.deepEqual(errs,[]);await b.close();console.log('OK');
