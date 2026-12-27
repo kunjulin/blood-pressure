@@ -62,6 +62,18 @@ function jpegWithExif(base,stamp){
   await p.setInputFiles('#imp',csv);await p.waitForSelector('text=還原 2 筆');await p.setInputFiles('#imp',csv);await p.waitForSelector('text=還原 0 筆，2 筆原本就有');
   assert(await p.isVisible('text=頭,暈'));assert(await p.isVisible('#setup'));
   if(out){await p.evaluate(()=>scrollTo(0,0));await p.screenshot({path:out+'/local.png'})}
+  // 使用者名字：儲存、重開仍在、摘要有名字、紀錄不受影響
+  const rows=await p.locator('.row').count();
+  await p.click('#nameBtn');await p.click('#nameForm .main');assert(await p.isVisible('#nameMsg'));
+  await p.fill('#who-name','<i>王美麗');await p.click('#nameForm .main');await p.reload();await p.waitForSelector('.row');
+  assert.equal(await p.textContent('#title'),'<i>王美麗的血壓日記');assert.equal(await p.locator('.row').count(),rows);
+  await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__t=t}}}));await p.click('#copy');
+  assert.match(await p.evaluate(()=>window.__t),/^姓名：<i>王美麗\n/);
+  p=await mk(()=>localStorage.setItem('bp-diary',JSON.stringify({r:{a:{t:Date.now()-1e6,sys:120,dia:70,pulse:60}}})),null,{userAgent:'Mozilla/5.0 Chrome'});
+  await p.waitForSelector('.row');assert(await p.isVisible('#who'),'舊資料升級後要詢問名字');
+  if(out)await p.screenshot({path:out+'/who.png'});
+  await p.click('#whoBtn');await p.fill('#who-name','媽媽');await p.click('#nameForm .main');await p.waitForSelector('#who',{state:'hidden'});
+  if(out){await p.waitForTimeout(100);await p.screenshot({path:out+'/named.png'})}
   p=await mk(null,null,{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari Line/14.0.0'});
   assert.match(await p.getAttribute('#setup a','href'),/openExternalBrowser=1/);
   assert.deepEqual(errs,[]);await b.close();console.log('OK');
